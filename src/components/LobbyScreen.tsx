@@ -2,7 +2,7 @@
 
 import { RoomData, startGame, db, wordCategories } from '@/lib/firebase';
 import { ref, remove } from 'firebase/database';
-import { Copy, Play, LogOut, User as UserIcon, ShieldCheck, ChevronDown } from 'lucide-react';
+import { Copy, Play, LogOut, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { clsx } from 'clsx';
 

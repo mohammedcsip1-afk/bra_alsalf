@@ -3,10 +3,7 @@ import {
     getDatabase,
     ref,
     set,
-    onValue,
-    remove,
     update,
-    serverTimestamp,
     get,
     onDisconnect
 } from 'firebase/database';
