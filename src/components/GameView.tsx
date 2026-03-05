@@ -9,7 +9,9 @@ import {
     CheckCircle2,
     Trophy,
     ShieldAlert,
-    User as UserIcon,
+    Sparkles,
+    AlertCircle,
+    RefreshCw,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 
