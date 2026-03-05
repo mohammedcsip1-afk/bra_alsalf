@@ -197,7 +197,10 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
     };
 
     const submitGuess = async () => {
-        const correct = guess.trim() === roomData.secretWord;
+        if (!guess.trim()) return;
+        const normalizedGuess = guess.trim();
+        const correct = normalizedGuess === roomData.secretWord;
+
         await update(ref(db, `rooms/${roomId}`), {
             status: 'finished',
             winner: correct ? 'outside' : 'players'
