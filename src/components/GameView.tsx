@@ -147,19 +147,53 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
             if (p.voteTarget) votes[p.voteTarget] = (votes[p.voteTarget] || 0) + 1;
         });
 
-        let maxVotes = 0;
-        let votedOutId = '';
-        Object.entries(votes).forEach(([id, count]) => {
-            if (count > maxVotes) {
-                maxVotes = count;
-                votedOutId = id;
-            }
-        });
+        const sortedVotes = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+        const maxVotes = sortedVotes[0]?.[1] || 0;
+        const topPlayers = sortedVotes.filter(v => v[1] === maxVotes);
 
-        await update(ref(db, `rooms/${roomId}`), {
-            gamePhase: 'reveal',
-            votedOutId
-        });
+        if (topPlayers.length > 1) {
+            // It's a tie!
+            if ((roomData.voteRound || 1) === 1) {
+                // First tie: Restart question phase for re-vote
+                const updates: any = {
+                    gamePhase: 'question',
+                    phaseStartTime: Date.now(),
+                    voteRound: 2,
+                    isTie: true
+                };
+                // Reset player votes
+                playersArr.forEach(p => {
+                    updates[`players/${p.id}/hasVoted`] = false;
+                    updates[`players/${p.id}/voteTarget`] = null;
+                });
+                await update(ref(db, `rooms/${roomId}`), updates);
+                // Clear isTie after 3 seconds so students see it
+                setTimeout(async () => {
+                    await update(ref(db, `rooms/${roomId}`), { isTie: false });
+                }, 3000);
+            } else {
+                // Second tie: End round as tie, go to reveal (nobody voted out)
+                await update(ref(db, `rooms/${roomId}`), {
+                    gamePhase: 'reveal',
+                    votedOutId: null, // null means no one was voted out due to tie
+                    isTie: false
+                });
+            }
+        } else if (topPlayers.length === 1) {
+            const votedOutId = topPlayers[0][0];
+            await update(ref(db, `rooms/${roomId}`), {
+                gamePhase: 'reveal',
+                votedOutId,
+                isTie: false
+            });
+        } else {
+            // No votes cast (timer ran out with no votes)
+            await update(ref(db, `rooms/${roomId}`), {
+                gamePhase: 'reveal',
+                votedOutId: null,
+                isTie: false
+            });
+        }
     };
 
     const submitGuess = async () => {
@@ -183,6 +217,22 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
 
     return (
         <div className="flex flex-col min-h-[90vh] pb-8 animate-in fade-in duration-700">
+            {/* Tie Notification Overlay */}
+            {roomData.isTie && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-md animate-in fade-in zoom-in-95 duration-300">
+                    <div className="bg-white p-10 rounded-[3rem] shadow-2xl text-center border-4 border-game-yellow">
+                        <div className="w-20 h-20 bg-game-yellow/10 rounded-full flex items-center justify-center mx-auto mb-6">
+                            <span className="text-5xl animate-bounce">⚖️</span>
+                        </div>
+                        <h2 className="text-4xl font-black text-gray-900 mb-2">تعادل!</h2>
+                        <p className="text-gray-500 font-bold mb-4">الأصوات متساوية.. <br /> ارجعوا تناقشوا مرة ثانية وبتركيز!</p>
+                        <div className="h-1 bg-game-yellow/20 rounded-full w-full overflow-hidden">
+                            <div className="h-full bg-game-yellow animate-progress-shrink" style={{ animationDuration: '3s' }} />
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* ProgressBar/Timer */}
             <div className="flex items-center justify-between mb-8 px-2 mt-4">
                 <div className="flex gap-1.5 h-1.5 flex-1 mx-4">
@@ -308,24 +358,44 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                 <div className="flex-1 flex flex-col animate-in zoom-in-95">
                     {roomData.status !== 'finished' ? (
                         <div className="flex flex-col items-center">
-                            <h2 className="text-2xl font-black text-gray-500 mb-6 font-arabic uppercase tracking-widest">المصوت له هو:</h2>
-                            <div className="w-full game-card py-12 flex flex-col items-center border-game-purple border-4 relative overflow-hidden">
-                                <div className={clsx(
-                                    "w-24 h-24 rounded-3xl flex items-center justify-center text-5xl mb-6 shadow-xl relative z-10",
-                                    roomData.players[roomData.votedOutId!]?.color || "bg-game-purple"
-                                )}>
-                                    {roomData.players[roomData.votedOutId!]?.avatar || '👤'}
+                            <h2 className="text-2xl font-black text-gray-500 mb-6 font-arabic uppercase tracking-widest">
+                                {roomData.votedOutId ? "المصوت له هو:" : "النتيجة: تعادل!"}
+                            </h2>
+                            {roomData.votedOutId ? (
+                                <div className="w-full game-card py-12 flex flex-col items-center border-game-purple border-4 relative overflow-hidden">
+                                    <div className={clsx(
+                                        "w-24 h-24 rounded-3xl flex items-center justify-center text-5xl mb-6 shadow-xl relative z-10",
+                                        roomData.players[roomData.votedOutId!]?.color || "bg-game-purple"
+                                    )}>
+                                        {roomData.players[roomData.votedOutId!]?.avatar || '👤'}
+                                    </div>
+                                    <h3 className="text-4xl font-black text-gray-900 relative z-10">{roomData.players[roomData.votedOutId!]?.name}</h3>
+                                    <div className="absolute top-[-20%] left-[-10%] w-40 h-40 bg-game-purple/10 rounded-full blur-3xl" />
                                 </div>
-                                <h3 className="text-4xl font-black text-gray-900 relative z-10">{roomData.players[roomData.votedOutId!]?.name}</h3>
-                                <div className="absolute top-[-20%] left-[-10%] w-40 h-40 bg-game-purple/10 rounded-full blur-3xl" />
-                            </div>
+                            ) : (
+                                <div className="w-full game-card py-12 flex flex-col items-center border-game-yellow border-4 relative overflow-hidden bg-game-yellow/5">
+                                    <div className="w-24 h-24 rounded-3xl bg-game-yellow flex items-center justify-center text-5xl mb-6 shadow-xl relative z-10">
+                                        ⚖️
+                                    </div>
+                                    <h3 className="text-4xl font-black text-gray-900 relative z-10">ماكو اتفاق!</h3>
+                                    <p className="text-game-yellow-dark font-black relative z-10 mt-2">الأصوات تعادلت مرتين..</p>
+                                    <div className="absolute top-[-20%] left-[-10%] w-40 h-40 bg-game-yellow/20 rounded-full blur-3xl" />
+                                </div>
+                            )}
 
-                            {roomData.votedOutId === roomData.outPersonId ? (
+                            {(roomData.votedOutId === roomData.outPersonId || roomData.votedOutId === null) ? (
                                 <div className="w-full mt-8">
-                                    <div className="bg-green-500 p-8 rounded-[2.5rem] text-white text-center shadow-xl mb-8 transform hover:scale-[1.02] transition-transform">
+                                    <div className={clsx(
+                                        "p-8 rounded-[2.5rem] text-white text-center shadow-xl mb-8 transform hover:scale-[1.02] transition-transform",
+                                        roomData.votedOutId === null ? "bg-game-purple" : "bg-green-500"
+                                    )}>
                                         <Sparkles className="w-8 h-8 text-game-yellow mx-auto mb-2 animate-spin" />
-                                        <h4 className="text-3xl font-black">عفية عليكم!</h4>
-                                        <p className="font-bold opacity-80 mt-1">كشفتوا برة السالفة</p>
+                                        <h4 className="text-3xl font-black">
+                                            {roomData.votedOutId === null ? "تعادل سيد الموقف!" : "عفية عليكم!"}
+                                        </h4>
+                                        <p className="font-bold opacity-80 mt-1">
+                                            {roomData.votedOutId === null ? "بما أنكم ما اتفقتوا، برة السالفة راح يحاول يحزر" : "كشفتوا برة السالفة"}
+                                        </p>
                                     </div>
                                     {isOut ? (
                                         <div className="game-card bg-game-purple-dark text-white p-8 border-none ring-4 ring-white/20">

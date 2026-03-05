@@ -40,6 +40,15 @@ body {
   50% { transform: translateY(-5px); }
 }
 
+@keyframes progress-shrink {
+  from { width: 100%; }
+  to { width: 0%; }
+}
+
+.animate-progress-shrink {
+  animation: progress-shrink linear forwards;
+}
+
 .animate-bounce-subtle {
   animation: bounce-subtle 2s infinite ease-in-out;
 }

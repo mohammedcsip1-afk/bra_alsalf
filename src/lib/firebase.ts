@@ -70,6 +70,8 @@ export interface RoomData {
     phaseStartTime: number | null;
     votedOutId: string | null;
     winner: 'players' | 'outside' | null;
+    voteRound: number; // New: To track tie rounds (1 or 2)
+    isTie: boolean;     // New: To show tie state
 }
 
 // Helpers
@@ -179,7 +181,9 @@ export const startGame = async (roomId: string, selectedCategory: string) => {
         outPersonId: outPersonId,
         phaseStartTime: Date.now(),
         votedOutId: null,
-        winner: null
+        winner: null,
+        voteRound: 1,
+        isTie: false
     };
 
     // Reset player states for the new game
