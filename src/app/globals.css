@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --foreground-rgb: 0, 0, 0;
+  --background-start-rgb: 214, 219, 220;
+  --background-end-rgb: 255, 255, 255;
+}
+
+body {
+  color: rgb(var(--foreground-rgb));
+  background: #f8f9fa;
+  font-family: 'Inter', sans-serif;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@layer components {
+  .game-card {
+    @apply bg-white rounded-3xl shadow-xl border-4 border-black/5 p-6 transition-all active:scale-95;
+  }
+  
+  .btn-primary {
+    @apply bg-game-purple text-white font-bold py-4 px-8 rounded-2xl shadow-[0_8px_0_0_#6236FF] active:shadow-none active:translate-y-2 transition-all text-center text-lg;
+  }
+
+  .btn-secondary {
+    @apply bg-game-yellow text-black font-bold py-4 px-8 rounded-2xl shadow-[0_8px_0_0_#FFA000] active:shadow-none active:translate-y-2 transition-all text-center text-lg;
+  }
+
+  .btn-outline {
+    @apply border-4 border-game-purple text-game-purple font-bold py-4 px-8 rounded-2xl active:bg-game-purple active:text-white transition-all text-center text-lg;
+  }
+}
+
+/* Animations */
+@keyframes bounce-subtle {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.animate-bounce-subtle {
+  animation: bounce-subtle 2s infinite ease-in-out;
+}
