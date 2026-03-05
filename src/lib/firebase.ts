@@ -114,7 +114,6 @@ export const createRoom = async (playerId: string, playerName: string, timerDura
         console.log("Room created successfully!");
 
         // Setup disconnect cleanup
-        const playerRef = ref(db, `rooms/${roomId}/players/${playerId}`);
         onDisconnect(roomRef).remove();
 
         return roomId;
