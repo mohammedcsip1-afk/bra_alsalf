@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { db, RoomData, Player } from '@/lib/firebase';
+import { db, RoomData } from '@/lib/firebase';
 import { ref, onValue, off } from 'firebase/database';
 import { HomeScreen } from '@/components/HomeScreen';
 import { LobbyScreen } from '@/components/LobbyScreen';
