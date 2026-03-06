@@ -241,8 +241,11 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
         const currentPlayers = Object.values(roomData.players);
         currentPlayers.forEach(p => {
             let addScore = 0;
-            if (winner === 'outside' && p.role === 'outside') addScore = 1;
-            if (winner === 'players' && p.role === 'inside') addScore = 1;
+            // Rule 2: Outside caught but guesses right -> +50 for outside
+            if (correct && p.role === 'outside') addScore = 50;
+            // Rule 3: Outside caught and guesses wrong -> +100 for inside players
+            if (!correct && p.role === 'inside') addScore = 100;
+
             updates[`players/${p.id}/score`] = (p.score || 0) + addScore;
         });
 
@@ -257,7 +260,8 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
         const currentPlayers = Object.values(roomData.players);
         currentPlayers.forEach(p => {
             let addScore = 0;
-            if (p.role === 'outside') addScore = 1;
+            // Rule 1: Incorrect vote -> +100 for outside person
+            if (p.role === 'outside') addScore = 100;
             updates[`players/${p.id}/score`] = (p.score || 0) + addScore;
         });
         await update(ref(db, `rooms/${roomId}`), updates);
@@ -484,14 +488,26 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                                 <div className="w-full mt-8">
                                     <div className={clsx(
                                         "p-8 rounded-[2.5rem] text-white text-center shadow-xl mb-8 transform hover:scale-[1.02] transition-transform",
-                                        roomData.votedOutId === null ? "bg-game-purple" : "bg-green-500"
+                                        roomData.votedOutId === null ? "bg-game-purple" : (isOut ? "bg-red-500 animate-shake" : "bg-green-500")
                                     )}>
-                                        <Sparkles className="w-8 h-8 text-game-yellow mx-auto mb-2 animate-spin" />
+                                        <div className="mb-2">
+                                            {roomData.votedOutId === null ? (
+                                                <Sparkles className="w-8 h-8 text-game-yellow mx-auto mb-2 animate-spin" />
+                                            ) : (
+                                                isOut ? <ShieldAlert className="w-10 h-10 mx-auto mb-2 text-white" /> : <Trophy className="w-10 h-10 mx-auto mb-2 text-game-yellow" />
+                                            )}
+                                        </div>
                                         <h4 className="text-3xl font-black">
-                                            {roomData.votedOutId === null ? "تعادل سيد الموقف!" : "عفية عليكم!"}
+                                            {roomData.votedOutId === null
+                                                ? "تعادل سيد الموقف!"
+                                                : (isOut ? "صدوووك! انكشفت يا بطل" : "عفية عليكم يا ذيابة!")
+                                            }
                                         </h4>
                                         <p className="font-bold opacity-80 mt-1">
-                                            {roomData.votedOutId === null ? "بما أنكم ما اتفقتوا، برة السالفة راح يحاول يحزر" : "كشفتوا برة السالفة"}
+                                            {roomData.votedOutId === null
+                                                ? "بما أنكم ما اتفقتوا، برة السالفة راح يحاول يحزر"
+                                                : (isOut ? "الظاهر جماعة داخل السالفة كشفوا لعبك.. حظ أوفر!" : "كشفتوا برة السالفة الأصلي، هسه نشوف حظه يحزر الكلمة لو لا")
+                                            }
                                         </p>
                                     </div>
                                     {isOut ? (
