@@ -542,7 +542,7 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                                 <div className="w-full mt-8">
                                     <div className="bg-red-500 p-8 rounded-[2.5rem] text-white text-center shadow-xl mb-8">
                                         <h4 className="text-3xl font-black">خسرتوا! 😭</h4>
-                                        <p className="font-bold opacity-80 mt-1">ظلمتوا الرجال وهو وداخل السالفة</p>
+                                        <p className="font-bold opacity-80 mt-1">ظلمتوا الزلمة وهو وداخل بالسالفة</p>
                                     </div>
                                     <div className="game-card bg-white border-4 border-game-yellow text-center py-10 relative overflow-hidden">
                                         <p className="font-bold text-gray-400 mb-2 uppercase text-xs tracking-widest z-10 relative">برة السالفة الحقيقي جان:</p>
@@ -561,13 +561,32 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                     ) : (
                         <div className="flex flex-col items-center pt-8">
                             <div className="relative mb-8">
-                                <Trophy className="w-28 h-28 text-game-yellow animate-bounce" />
+                                {((roomData.winner === 'outside' && isOut) || (roomData.winner === 'players' && !isOut)) ? (
+                                    <Trophy className="w-28 h-28 text-game-yellow animate-bounce" />
+                                ) : (
+                                    <div className="w-28 h-28 bg-red-100 rounded-full flex items-center justify-center animate-pulse">
+                                        <span className="text-6xl">🤕</span>
+                                    </div>
+                                )}
                                 <Sparkles className="absolute top-0 right-0 w-8 h-8 text-game-purple animate-pulse" />
                             </div>
-                            <h2 className="text-4xl font-black text-gray-900 mb-2 font-arabic">انتهت اللعبة</h2>
-                            <p className="text-gray-500 font-bold mb-10 text-xl">مبروك للفائزين!</p>
 
-                            <div className="w-full game-card text-center mb-10 border-4 border-game-yellow bg-white p-12 shadow-xl relative overflow-hidden">
+                            {((roomData.winner === 'outside' && isOut) || (roomData.winner === 'players' && !isOut)) ? (
+                                <div className="text-center mb-10">
+                                    <h2 className="text-4xl font-black text-green-600 mb-2 font-arabic">مبروك! أنت فزت 🏆</h2>
+                                    <p className="text-gray-500 font-bold text-xl">طلعت حريف وغلبتهم!</p>
+                                </div>
+                            ) : (
+                                <div className="text-center mb-10">
+                                    <h2 className="text-4xl font-black text-red-600 mb-2 font-arabic">خسرت هالجولة 💔</h2>
+                                    <p className="text-gray-500 font-bold text-xl">تعوضها بالجايات، ركز أكثر!</p>
+                                </div>
+                            )}
+
+                            <div className={clsx(
+                                "w-full game-card text-center mb-10 border-4 p-12 shadow-xl relative overflow-hidden",
+                                roomData.winner === 'outside' ? "border-game-purple bg-game-purple/5" : "border-game-yellow bg-game-yellow/5"
+                            )}>
                                 <p className="text-gray-400 font-bold text-lg mb-2 uppercase tracking-tighter">الفائز في هذه الجولة:</p>
                                 <h3 className="text-5xl font-black text-gray-900 z-10 relative">
                                     {roomData.winner === 'outside' ? 'برة السالفة 🦹' : 'اللاعبين الأذكياء 👥'}
