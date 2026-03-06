@@ -75,13 +75,13 @@ export function HomeScreen({ playerId, onJoined, onError }: HomeScreenProps) {
             {/* Timer Selection for Host */}
             <div className="game-card bg-game-purple/5 border-game-purple/10">
               <label className="block text-sm font-bold text-game-purple/60 mb-3 text-right">مدة المؤقت (ثوانٍ)</label>
-              <div className="flex gap-2">
-                {[60, 90, 120, 180].map((t) => (
+              <div className="flex flex-wrap gap-2 mb-4">
+                {[60, 120, 180, 300].map((t) => (
                   <button
                     key={t}
                     onClick={() => setTimerDuration(t)}
                     className={clsx(
-                      "flex-1 py-2 rounded-xl text-sm font-bold transition-all",
+                      "flex-1 min-w-[60px] py-2 rounded-xl text-sm font-bold transition-all",
                       timerDuration === t
                         ? "bg-game-purple text-white shadow-lg scale-105"
                         : "bg-white text-game-purple border border-game-purple/20 hover:bg-game-purple/10"
@@ -90,6 +90,16 @@ export function HomeScreen({ playerId, onJoined, onError }: HomeScreenProps) {
                     {t >= 60 ? `${t / 60}د` : `${t}ث`}
                   </button>
                 ))}
+              </div>
+              <div className="relative">
+                <input
+                  type="number"
+                  placeholder="وقت مخصص (بالثواني)..."
+                  className="w-full py-3 px-4 rounded-xl bg-white border border-game-purple/20 text-right font-bold focus:outline-none focus:ring-2 focus:ring-game-purple/50"
+                  value={timerDuration}
+                  onChange={(e) => setTimerDuration(parseInt(e.target.value) || 0)}
+                />
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-bold">ثانية</span>
               </div>
             </div>
 

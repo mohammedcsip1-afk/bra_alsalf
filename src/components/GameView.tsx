@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { RoomData, db } from '@/lib/firebase';
+import { RoomData, db, wordCategories } from '@/lib/firebase';
+import confetti from 'canvas-confetti';
 import { ref, update } from 'firebase/database';
 import {
     Timer,
@@ -55,9 +56,20 @@ interface GameViewProps {
 export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) {
     const [timeLeft, setTimeLeft] = useState(roomData.timerDuration);
     const [showCard, setShowCard] = useState(false);
-    const [guess, setGuess] = useState('');
     const lastTickRef = useRef<number>(-1);
     const longPressTimer = useRef<NodeJS.Timeout | null>(null);
+    const [playerNotes, setPlayerNotes] = useState<Record<string, string>>({});
+    const [mcqOptions, setMcqOptions] = useState<string[]>([]);
+
+    const NOTE_ICONS = ['❓', '✅', '💣', 'None'];
+
+    const toggleNote = (pId: string) => {
+        setPlayerNotes(prev => {
+            const current = prev[pId] || 'None';
+            const nextIdx = (NOTE_ICONS.indexOf(current) + 1) % NOTE_ICONS.length;
+            return { ...prev, [pId]: NOTE_ICONS[nextIdx] };
+        });
+    };
 
     const currentPlayer = roomData.players[playerId];
     const isHost = roomData.hostId === playerId;
@@ -105,8 +117,29 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
     useEffect(() => {
         if (roomData.gamePhase === 'reveal') {
             vibrate(200);
+            if (isOut && mcqOptions.length === 0 && roomData.category && roomData.secretWord) {
+                const words = wordCategories[roomData.category] || [];
+                const otherWords = words.filter(w => w !== roomData.secretWord);
+                const shuffled = [...otherWords].sort(() => 0.5 - Math.random());
+                const picked = shuffled.slice(0, 3);
+                const finalOptions = [...picked, roomData.secretWord].sort(() => 0.5 - Math.random());
+                setMcqOptions(finalOptions);
+            }
         }
-    }, [roomData.gamePhase]);
+    }, [roomData.gamePhase, isOut, roomData.category, roomData.secretWord, mcqOptions.length]);
+
+    // Confetti on Finish
+    useEffect(() => {
+        if (roomData.status === 'finished') {
+            confetti({
+                particleCount: 150,
+                spread: 70,
+                origin: { y: 0.6 },
+                colors: ['#7C4DFF', '#FFC107', '#6236FF', '#FFA000']
+            });
+            vibrate(300);
+        }
+    }, [roomData.status]);
 
     // 2. Voting Logic: Host watches for all votes completion
     useEffect(() => {
@@ -196,15 +229,38 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
         }
     };
 
-    const submitGuess = async () => {
-        if (!guess.trim()) return;
-        const normalizedGuess = guess.trim();
-        const correct = normalizedGuess === roomData.secretWord;
+    const submitGuess = async (selectedGuess: string) => {
+        const correct = selectedGuess === roomData.secretWord;
+        const winner = correct ? 'outside' : 'players';
 
-        await update(ref(db, `rooms/${roomId}`), {
+        const updates: any = {
             status: 'finished',
-            winner: correct ? 'outside' : 'players'
+            winner
+        };
+
+        const currentPlayers = Object.values(roomData.players);
+        currentPlayers.forEach(p => {
+            let addScore = 0;
+            if (winner === 'outside' && p.role === 'outside') addScore = 1;
+            if (winner === 'players' && p.role === 'inside') addScore = 1;
+            updates[`players/${p.id}/score`] = (p.score || 0) + addScore;
         });
+
+        await update(ref(db, `rooms/${roomId}`), updates);
+    };
+
+    const finishGameWrongVote = async () => {
+        const updates: any = {
+            status: 'finished',
+            winner: 'outside'
+        };
+        const currentPlayers = Object.values(roomData.players);
+        currentPlayers.forEach(p => {
+            let addScore = 0;
+            if (p.role === 'outside') addScore = 1;
+            updates[`players/${p.id}/score`] = (p.score || 0) + addScore;
+        });
+        await update(ref(db, `rooms/${roomId}`), updates);
     };
 
     const resetGame = async () => {
@@ -307,7 +363,45 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                             </div>
                         )}
                     </div>
-                    {isHost && <button onClick={moveToVoting} className="mt-12 btn-secondary px-12 py-4">انهاء الوقت والانتقال للتصويت</button>}
+
+                    {/* Detective Notes: Private Player List */}
+                    <div className="w-full max-w-[400px] mt-10">
+                        <div className="flex items-center justify-between px-4 mb-4">
+                            <h3 className="font-black text-gray-400 text-sm uppercase tracking-widest">ملاحظات المحقق (سرية)</h3>
+                            <div className="flex gap-2">
+                                {['❓', '✅', '💣'].map(s => <span key={s} className="text-xs opacity-50">{s}</span>)}
+                            </div>
+                        </div>
+                        <div className="space-y-2">
+                            {players.map(p => (
+                                <div key={p.id} className="game-card py-3 px-4 flex items-center justify-between group h-14 translate-x-0">
+                                    <div className="flex items-center gap-3">
+                                        <div className={clsx("w-8 h-8 rounded-full flex items-center justify-center text-sm shadow-sm", p.color || "bg-gray-100")}>
+                                            {p.avatar}
+                                        </div>
+                                        <span className="font-bold text-gray-700 truncate max-w-[120px]">{p.name}{p.id === playerId ? " (أنت)" : ""}</span>
+                                    </div>
+                                    {p.id !== playerId && (
+                                        <button
+                                            onClick={() => toggleNote(p.id)}
+                                            className="w-10 h-10 rounded-xl bg-gray-50 border-2 border-dashed border-gray-200 flex items-center justify-center text-xl transition-all hover:border-game-purple/30 active:scale-90"
+                                        >
+                                            {playerNotes[p.id] === 'None' || !playerNotes[p.id] ? " " : playerNotes[p.id]}
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {isHost && (
+                        <button
+                            onClick={moveToVoting}
+                            className="mt-12 group relative inline-flex items-center justify-center px-12 py-4 font-black text-white transition-all duration-200 bg-game-purple rounded-2xl hover:bg-game-purple-dark shadow-[0_8px_0_0_#6236FF] active:shadow-none active:translate-y-2"
+                        >
+                            <span className="relative">خلصنا حجي.. ننتقل للتصويت؟ 🗳️</span>
+                        </button>
+                    )}
                 </div>
             )}
 
@@ -407,12 +501,17 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                                                 <p className="font-black text-xl">فرصتك الأخيرة!</p>
                                             </div>
                                             <p className="font-bold mb-4 text-white/70">شنو جانت الكلمة؟ لو عرفتها تربح نقطة وتعوض خسارتك:</p>
-                                            <input
-                                                type="text" className="w-full py-5 text-center rounded-2xl text-black font-black mb-4 text-2xl shadow-inner focus:ring-4 focus:ring-game-yellow/50 outline-none"
-                                                value={guess} onChange={(e) => setGuess(e.target.value)}
-                                                placeholder="اكتب توقعك هنا..."
-                                            />
-                                            <button onClick={submitGuess} className="w-full bg-game-yellow text-black py-5 rounded-2xl font-black text-xl shadow-lg active:translate-y-1 transition-transform">تأكيد التخمين</button>
+                                            <div className="grid grid-cols-1 gap-3">
+                                                {mcqOptions.map((opt, idx) => (
+                                                    <button
+                                                        key={idx}
+                                                        onClick={() => submitGuess(opt)}
+                                                        className="w-full bg-white text-game-purple text-xl font-black py-4 rounded-xl shadow-md hover:bg-game-yellow hover:text-white transition-all active:scale-95"
+                                                    >
+                                                        {opt}
+                                                    </button>
+                                                ))}
+                                            </div>
                                         </div>
                                     ) : (
                                         <div className="game-card text-center py-10 border-dashed border-2 bg-gray-50">
@@ -439,7 +538,7 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                                         <h3 className="text-5xl font-black text-game-purple animate-bounce z-10 relative">{roomData.secretWord}</h3>
                                         <div className="absolute bottom-[-20%] right-[-10%] w-32 h-32 bg-game-yellow/20 rounded-full blur-2xl" />
                                     </div>
-                                    {isHost && <button onClick={() => update(ref(db, `rooms/${roomId}`), { status: 'finished' })} className="btn-primary w-full mt-8 shadow-xl">النتائج النهائية</button>}
+                                    {isHost && <button onClick={finishGameWrongVote} className="btn-primary w-full mt-8 shadow-xl">النتائج النهائية وتقييم النقاط</button>}
                                 </div>
                             )}
                         </div>
@@ -458,6 +557,23 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                                     {roomData.winner === 'outside' ? 'برة السالفة 🦹' : 'اللاعبين الأذكياء 👥'}
                                 </h3>
                                 <div className="absolute top-0 right-0 w-32 h-32 bg-game-yellow/5 rounded-full blur-3xl" />
+                            </div>
+
+                            {/* Scoreboard */}
+                            <div className="w-full mb-10 animate-in slide-in-from-bottom-6">
+                                <h3 className="text-2xl font-black text-gray-800 mb-4 text-center">🏆 جدول النقاط</h3>
+                                <div className="bg-white rounded-3xl shadow-md border-2 border-gray-100 overflow-hidden">
+                                    {[...players].sort((a, b) => (b.score || 0) - (a.score || 0)).map((p, idx) => (
+                                        <div key={p.id} className={clsx("flex items-center justify-between p-4", idx !== players.length - 1 ? "border-b border-gray-100" : "", idx === 0 ? "bg-game-yellow/10" : "")}>
+                                            <div className="flex items-center gap-4">
+                                                <div className="font-black text-xl text-gray-400 w-6 text-center">{idx + 1}</div>
+                                                <div className={clsx("w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shadow-sm", p.color || "bg-gray-100")}>{p.avatar}</div>
+                                                <div className="font-black text-lg text-gray-700">{p.name} {p.id === playerId ? "(أنت)" : ""}</div>
+                                            </div>
+                                            <div className="font-black text-2xl text-game-purple">{p.score || 0} <span className="text-sm text-gray-400">pt</span></div>
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
 
                             <div className="w-full space-y-4">
