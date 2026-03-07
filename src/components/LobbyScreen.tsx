@@ -14,11 +14,16 @@ interface LobbyScreenProps {
   onError: (msg: string) => void;
 }
 
+import { Chat } from './Chat';
+
 export function LobbyScreen({ roomId, playerId, roomData, onLeave, onError }: LobbyScreenProps) {
   const [starting, setStarting] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('رياضة');
-  const players = Object.values(roomData.players || {});
-  const isHost = roomData.hostId === playerId;
+
+  if (!roomData) return null;
+
+  const players = Object.values(roomData?.players || {});
+  const isHost = roomData?.hostId === playerId;
   const canStart = players.length >= 3;
 
   const copyCode = () => {
@@ -163,6 +168,10 @@ export function LobbyScreen({ roomId, playerId, roomData, onLeave, onError }: Lo
           <LogOut className="w-5 h-5" />
           مغادرة
         </button>
+      </div>
+
+      <div className="mt-4 mb-8">
+        <Chat roomId={roomId} playerId={playerId} roomData={roomData} />
       </div>
     </div>
   );

@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { RoomData, db, wordCategories } from '@/lib/firebase';
+import { RoomData, db, wordCategories, sendMessage } from '@/lib/firebase';
 import confetti from 'canvas-confetti';
-import { ref, update } from 'firebase/database';
+import { ref, update, remove } from 'firebase/database';
 import {
     Timer,
     Eye,
@@ -13,8 +13,10 @@ import {
     Sparkles,
     AlertCircle,
     RefreshCw,
+    LogOut,
 } from 'lucide-react';
 import { clsx } from 'clsx';
+import { Chat } from './Chat';
 
 // --- Sound & Vibration Helpers ---
 const playSound = (freq: number, type: OscillatorType, duration: number) => {
@@ -35,7 +37,17 @@ const playSound = (freq: number, type: OscillatorType, duration: number) => {
     }
 };
 
-const tickSnd = () => playSound(440, 'sine', 0.1);
+const tickTockSnd = (sec: number) => playSound(sec % 2 === 0 ? 440 : 350, 'sine', 0.1);
+const gaspSnd = () => {
+    playSound(150, 'sawtooth', 0.5);
+    setTimeout(() => playSound(100, 'sawtooth', 0.8), 200);
+};
+const cheerSnd = () => {
+    playSound(400, 'sine', 0.1);
+    setTimeout(() => playSound(500, 'sine', 0.1), 100);
+    setTimeout(() => playSound(600, 'sine', 0.2), 200);
+    setTimeout(() => playSound(800, 'sine', 0.4), 300);
+};
 const bellSnd = () => {
     playSound(523, 'square', 0.3);
     setTimeout(() => playSound(659, 'square', 0.4), 150);
@@ -71,14 +83,16 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
         });
     };
 
-    const currentPlayer = roomData.players[playerId];
-    const isHost = roomData.hostId === playerId;
+    if (!roomData) return null;
+
+    const currentPlayer = roomData?.players?.[playerId];
+    const isHost = roomData?.hostId === playerId;
     const isOut = currentPlayer?.role === 'outside';
-    const players = Object.values(roomData.players);
+    const players = Object.values(roomData?.players || {});
 
     // 1. Timer Logic (Syncing with Host's start time)
     useEffect(() => {
-        if (!['question', 'vote'].includes(roomData.gamePhase || '') || !roomData.phaseStartTime) {
+        if (!['question', 'vote'].includes(roomData?.gamePhase || '') || !roomData?.phaseStartTime) {
             return;
         }
 
@@ -93,9 +107,9 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
             const remaining = calculateTime();
             setTimeLeft(remaining);
 
-            // Sound effects: Tick at last 10 seconds
+            // Sound effects: Tick at last 10 seconds (only during vote)
             if (remaining <= 10 && remaining > 0 && remaining !== lastTickRef.current) {
-                tickSnd();
+                if (roomData?.gamePhase === 'vote') tickTockSnd(remaining);
                 lastTickRef.current = remaining;
             }
 
@@ -113,10 +127,11 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
         return () => clearInterval(interval);
     }, [roomData.gamePhase, roomData.phaseStartTime, roomData.timerDuration, isHost, roomData.players]);
 
-    // Vibrate on Reveal
+    // Vibrate & Sound on Reveal
     useEffect(() => {
-        if (roomData.gamePhase === 'reveal') {
+        if (roomData?.gamePhase === 'reveal') {
             vibrate(200);
+            if (roomData?.votedOutId) gaspSnd(); // قفطة درامية
             if (isOut && mcqOptions.length === 0 && roomData.category && roomData.secretWord) {
                 const words = wordCategories[roomData.category] || [];
                 const otherWords = words.filter(w => w !== roomData.secretWord);
@@ -128,9 +143,10 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
         }
     }, [roomData.gamePhase, isOut, roomData.category, roomData.secretWord, mcqOptions.length]);
 
-    // Confetti on Finish
+    // Confetti & Sound on Finish
     useEffect(() => {
-        if (roomData.status === 'finished') {
+        if (roomData?.status === 'finished') {
+            cheerSnd(); // صوت احتفال
             confetti({
                 particleCount: 150,
                 spread: 70,
@@ -143,11 +159,12 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
 
     // 2. Voting Logic: Host watches for all votes completion
     useEffect(() => {
-        if (roomData.gamePhase !== 'vote' || !isHost) return;
-        const playersArr = Object.values(roomData.players);
-        const allVoted = playersArr.every(p => p.hasVoted);
-        if (allVoted) calculateWinner(roomData.players);
-    }, [roomData.players, roomData.gamePhase, isHost]);
+        if (roomData?.gamePhase !== 'vote' || !isHost) return;
+        const playersArr = Object.values(roomData?.players || {});
+        if (playersArr.length === 0) return;
+        const allVoted = playersArr.every(p => p?.hasVoted);
+        if (allVoted) calculateWinner(roomData?.players || {});
+    }, [roomData?.players, roomData?.gamePhase, isHost]);
 
     const startLongPress = () => {
         longPressTimer.current = setTimeout(() => setShowCard(true), 250);
@@ -166,7 +183,7 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
     };
 
     const castVote = async (targetId: string) => {
-        if (currentPlayer.hasVoted) return;
+        if (currentPlayer?.hasVoted) return;
         await update(ref(db, `rooms/${roomId}/players/${playerId}`), {
             hasVoted: true,
             voteTarget: targetId
@@ -278,6 +295,24 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
         });
     };
 
+    const handleLeaveGame = async () => {
+        if (confirm("أكيد تريد تطلع من الغرفة وتعوف جماعتك؟")) {
+            await sendMessage(roomId, {
+                senderId: 'system',
+                senderName: 'النظام',
+                text: `${currentPlayer?.name || 'صديقنا'} طفر من الغرفة 🏃‍♂️🚪`,
+                type: 'system'
+            });
+
+            if (isHost) {
+                await remove(ref(db, `rooms/${roomId}`));
+            } else {
+                await remove(ref(db, `rooms/${roomId}/players/${playerId}`));
+            }
+            onExit();
+        }
+    };
+
     return (
         <div className="flex flex-col min-h-[90vh] pb-8 animate-in fade-in duration-700">
             {/* Tie Notification Overlay */}
@@ -298,6 +333,16 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
 
             {/* ProgressBar/Timer */}
             <div className="flex items-center justify-between mb-8 px-2 mt-4">
+                {roomData.gamePhase !== 'reveal' && (
+                    <button
+                        onClick={handleLeaveGame}
+                        title="مغادرة الغرفة"
+                        className="p-3 bg-red-50 text-red-500 rounded-2xl border border-red-100 hover:bg-red-500 hover:text-white transition-colors shadow-sm active:scale-95"
+                    >
+                        <LogOut className="w-5 h-5" />
+                    </button>
+                )}
+
                 <div className="flex gap-1.5 h-1.5 flex-1 mx-4">
                     {['question', 'vote', 'reveal'].map((p) => (
                         <div
@@ -409,7 +454,7 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                 </div>
             )}
 
-            {roomData.gamePhase === 'vote' && (
+            {roomData?.gamePhase === 'vote' && (
                 <div className="flex-1 flex flex-col animate-in slide-in-from-right-4">
                     <div className="text-center mb-8">
                         <h2 className="text-3xl font-black text-gray-900 mb-2">من هو برة السالفة؟</h2>
@@ -418,15 +463,15 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                     <div className="grid grid-cols-2 gap-3 mb-8">
                         {players.map((p) => {
                             if (p.id === playerId) return null;
-                            const isSelected = currentPlayer.voteTarget === p.id;
+                            const isSelected = currentPlayer?.voteTarget === p.id;
                             return (
                                 <button
                                     key={p.id}
-                                    disabled={currentPlayer.hasVoted}
+                                    disabled={currentPlayer?.hasVoted}
                                     onClick={() => castVote(p.id)}
                                     className={clsx(
                                         "game-card py-6 flex flex-col items-center justify-center transition-all relative",
-                                        currentPlayer.hasVoted && !isSelected ? "opacity-40 grayscale" : "",
+                                        currentPlayer?.hasVoted && !isSelected ? "opacity-40 grayscale" : "",
                                         isSelected ? "border-game-purple ring-4 ring-game-purple/10 bg-game-purple/5 shadow-lg" : "hover:border-game-purple/20"
                                     )}
                                 >
@@ -442,7 +487,7 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                             );
                         })}
                     </div>
-                    {currentPlayer.hasVoted && (
+                    {currentPlayer?.hasVoted && (
                         <div className="text-center py-8 bg-game-purple/5 rounded-[2.5rem] border-2 border-dashed border-game-purple/20">
                             <div className="flex items-center justify-center gap-2 mb-2">
                                 <span className="w-2 h-2 bg-game-purple rounded-full animate-bounce" />
@@ -603,7 +648,12 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                                             <div className="flex items-center gap-4">
                                                 <div className="font-black text-xl text-gray-400 w-6 text-center">{idx + 1}</div>
                                                 <div className={clsx("w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shadow-sm", p.color || "bg-gray-100")}>{p.avatar}</div>
-                                                <div className="font-black text-lg text-gray-700">{p.name} {p.id === playerId ? "(أنت)" : ""}</div>
+                                                <div className="flex flex-col">
+                                                    <div className="font-black text-lg text-gray-700">{p.name} {p.id === playerId ? "(أنت)" : ""}</div>
+                                                    {p.role === 'outside' && roomData?.winner === 'outside' && <span className="text-sm font-bold text-game-purple">المسلك المحترف 😎</span>}
+                                                    {p.role === 'inside' && p.voteTarget && roomData?.players?.[p.voteTarget]?.role === 'outside' && <span className="text-sm font-bold text-green-600">المحقق كونان 🕵️‍♂️</span>}
+                                                    {p.role === 'inside' && p.voteTarget && roomData?.players?.[p.voteTarget]?.role === 'inside' && <span className="text-sm font-bold text-orange-500">الفاهي 🥴</span>}
+                                                </div>
                                             </div>
                                             <div className="font-black text-2xl text-game-purple">{p.score || 0} <span className="text-sm text-gray-400">pt</span></div>
                                         </div>
@@ -626,6 +676,10 @@ export function GameView({ roomId, playerId, roomData, onExit }: GameViewProps) 
                     )}
                 </div>
             )}
+            {/* Chat System */}
+            <div className="mt-8 mb-4">
+                <Chat roomId={roomId} playerId={playerId} roomData={roomData} />
+            </div>
         </div>
     );
 }

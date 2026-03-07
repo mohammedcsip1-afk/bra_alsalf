@@ -5,6 +5,8 @@ import {
     set,
     update,
     get,
+    push,
+    serverTimestamp,
     onDisconnect
 } from 'firebase/database';
 import wordsData from '@/data/words.json';
@@ -44,6 +46,16 @@ export interface Player {
     color: string;  // New: Tailind color class
 }
 
+export interface ChatMessage {
+    id: string;
+    senderId: string;
+    senderName: string;
+    text: string;
+    timestamp: number;
+    type: 'chat' | 'system' | 'question';
+    targetPlayerId?: string;
+}
+
 const AVATARS = ['🦁', '🦊', '🐨', '🐼', '🐯', '🐸', '🐙', '🦖', '🦄', '🐝', '🦉', '🐱', '🐶', '🐰'];
 const COLORS = [
     'bg-red-500', 'bg-blue-500', 'bg-green-500', 'bg-yellow-500',
@@ -72,6 +84,11 @@ export interface RoomData {
     winner: 'players' | 'outside' | null;
     voteRound: number; // New: To track tie rounds (1 or 2)
     isTie: boolean;     // New: To show tie state
+    currentTurnId?: string | null; // For turn-based chat
+    targetPlayerId?: string | null; // For turn-based chat
+    turnStatus?: 'asking' | 'answering' | null;
+    initialRoles?: Record<string, 'inside' | 'outside'>; // For re-hydration
+    initialSecretWord?: string | null;
 }
 
 // Helpers
@@ -122,8 +139,26 @@ export const createRoom = async (playerId: string, playerName: string, timerDura
         return roomId;
     } catch (error) {
         console.error("Create Room Error Details:", error);
-        throw error;
+        return false;
     }
+};
+
+// --- Persistence Helpers ---
+export const saveGameSession = (roomId: string, playerName: string) => {
+    localStorage.setItem('barat_room_id', roomId);
+    localStorage.setItem('barat_player_name', playerName);
+};
+
+export const clearGameSession = () => {
+    localStorage.removeItem('barat_room_id');
+    localStorage.removeItem('barat_player_name');
+};
+
+export const getSavedSession = () => {
+    return {
+        roomId: localStorage.getItem('barat_room_id'),
+        playerName: localStorage.getItem('barat_player_name')
+    };
 };
 
 export const joinRoom = async (roomId: string, playerId: string, playerName: string) => {
@@ -133,7 +168,41 @@ export const joinRoom = async (roomId: string, playerId: string, playerName: str
     if (!snapshot.exists()) throw new Error('الغرفة غير موجودة');
 
     const roomData = snapshot.val() as RoomData;
-    if (roomData.status !== 'waiting') throw new Error('اللعبة بدأت بالفعل');
+    const existingPlayer = roomData.players?.[playerId];
+
+    // Persistence: If player already in data (e.g. refresh quickly)
+    if (existingPlayer) {
+        if (roomData.status === 'waiting') {
+            onDisconnect(ref(db, `rooms/${roomId}/players/${playerId}`)).remove();
+        }
+        return true;
+    }
+
+    // Re-hydration: If player was in the game but got removed (e.g. refresh after delay)
+    const roleFromBackup = roomData.initialRoles?.[playerId];
+    if (roomData.status !== 'waiting' && roleFromBackup) {
+        const playerRef = ref(db, `rooms/${roomId}/players/${playerId}`);
+        const playerProps = getRandomPlayerProps();
+        const playerData: Player = {
+            id: playerId,
+            name: playerName,
+            isHost: roomData.hostId === playerId,
+            role: roleFromBackup,
+            secretWord: roleFromBackup === 'outside' ? null : roomData.initialSecretWord || null,
+            hasVoted: false,
+            voteTarget: null,
+            score: 0,
+            ...playerProps
+        };
+        await set(playerRef, playerData);
+        // During play, we don't remove on disconnect to allow re-joins
+        return true;
+    }
+
+    if (roomData.status !== 'waiting') {
+        throw new Error('اللعبة بدأت بالفعل ولا يمكنك الانضمام الآن');
+    }
+
     if (Object.keys(roomData.players || {}).length >= 10) throw new Error('الغرفة ممتلئة');
 
     const playerRef = ref(db, `rooms/${roomId}/players/${playerId}`);
@@ -141,7 +210,7 @@ export const joinRoom = async (roomId: string, playerId: string, playerName: str
     const playerData: Player = {
         id: playerId,
         name: playerName,
-        isHost: false,
+        isHost: roomData.hostId === playerId,
         role: null,
         secretWord: null,
         hasVoted: false,
@@ -151,10 +220,7 @@ export const joinRoom = async (roomId: string, playerId: string, playerName: str
     };
 
     await set(playerRef, playerData);
-
-    // Clean up player on disconnect (only if not host)
     onDisconnect(playerRef).remove();
-
     return true;
 };
 
@@ -178,24 +244,42 @@ export const startGame = async (roomId: string, selectedCategory: string) => {
         status: 'playing',
         gamePhase: 'question',
         category: selectedCategory,
-        secretWord: secretWord,
-        outPersonId: outPersonId,
+        secretWord,
+        outPersonId,
         phaseStartTime: Date.now(),
+        voteRound: 1,
+        isTie: false,
         votedOutId: null,
         winner: null,
-        voteRound: 1,
-        isTie: false
+        currentTurnId: players[0].id,
+        targetPlayerId: null,
+        turnStatus: 'asking',
+        messages: null, // Clear chat
+        initialSecretWord: secretWord
     };
 
     // Reset player states for the new game
-    players.forEach(p => {
-        updates[`players/${p.id}/role`] = p.id === outPersonId ? 'outside' : 'inside';
+    players.forEach((p, index) => {
+        const isOut = index === outPersonIndex;
+        const role = isOut ? 'outside' : 'inside';
+        updates[`players/${p.id}/role`] = role;
         updates[`players/${p.id}/hasVoted`] = false;
         updates[`players/${p.id}/voteTarget`] = null;
-        updates[`players/${p.id}/secretWord`] = p.id === outPersonId ? null : secretWord;
+        updates[`players/${p.id}/secretWord`] = isOut ? null : secretWord;
+        updates[`initialRoles/${p.id}`] = role;
     });
 
     await update(roomRef, updates);
+};
+
+export const sendMessage = async (roomId: string, message: Partial<ChatMessage>) => {
+    const messagesRef = ref(db, `rooms/${roomId}/messages`);
+    const newMessageRef = push(messagesRef);
+    await set(newMessageRef, {
+        ...message,
+        id: newMessageRef.key,
+        timestamp: serverTimestamp()
+    });
 };
 
 export { db };

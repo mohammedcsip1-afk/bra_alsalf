@@ -18,12 +18,24 @@ export function HomeScreen({ playerId, onJoined, onError }: HomeScreenProps) {
   const [loading, setLoading] = useState(false);
   const [timerDuration, setTimerDuration] = useState(60);
 
+  // Load saved name
+  useState(() => {
+    if (typeof window !== 'undefined') {
+      const savedName = localStorage.getItem('barat_player_name');
+      if (savedName) setName(savedName);
+    }
+  });
+
   const handleCreate = async () => {
     if (!name.trim()) return onError("يرجى إدخال اسمك أولاً");
     setLoading(true);
     try {
       const id = await createRoom(playerId, name, timerDuration);
-      onJoined(id);
+      if (id) {
+        localStorage.setItem('barat_room_id', id);
+        localStorage.setItem('barat_player_name', name);
+        onJoined(id);
+      }
     } catch (err: any) {
       console.error("Firebase Error:", err);
       onError(err.message || "فشل الاتصال بـ Firebase");
@@ -37,8 +49,11 @@ export function HomeScreen({ playerId, onJoined, onError }: HomeScreenProps) {
     if (!roomCode.trim()) return onError("يرجى إدخال كود الغرفة");
     setLoading(true);
     try {
-      await joinRoom(roomCode.toUpperCase(), playerId, name);
-      onJoined(roomCode.toUpperCase());
+      const code = roomCode.toUpperCase();
+      await joinRoom(code, playerId, name);
+      localStorage.setItem('barat_room_id', code);
+      localStorage.setItem('barat_player_name', name);
+      onJoined(code);
     } catch (err: any) {
       onError(err.message);
     } finally {
@@ -151,7 +166,7 @@ export function HomeScreen({ playerId, onJoined, onError }: HomeScreenProps) {
 
       <p className="mt-12 text-sm text-gray-300 font-medium tracking-widest flex items-center gap-2">
         <Globe className="w-4 h-4" />
-        VERSION 1.0.0
+        VERSION 1.0.1
       </p>
     </div>
   );

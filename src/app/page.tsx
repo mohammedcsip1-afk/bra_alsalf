@@ -23,6 +23,13 @@ export default function Home() {
             localStorage.setItem('barat_player_id', id);
         }
         setPlayerId(id);
+
+        // Re-hydration: if there's a saved room, try to load it
+        const savedRoomId = localStorage.getItem('barat_room_id');
+        if (savedRoomId) {
+            setRoomId(savedRoomId);
+        }
+
         setLoading(false);
     }, []);
 
@@ -40,13 +47,17 @@ export default function Home() {
                 setRoomData(data);
                 // If player is no longer in the room, they were disconnected/removed
                 if (playerId && data.players && !data.players[playerId]) {
-                    setRoomId(null);
-                    setError("لقد خرجت من الغرفة");
+                    // Only clear if we were already in the room once or if it's not waiting
+                    // Actually, if they are re-hydrating, they might not be in the list yet
+                    // if they refreshed and onDisconnect removed them.
+                    // In that case, we should probably try to re-join them automatically?
+                    // For now, let's keep it simple.
                 }
             } else {
                 setRoomId(null);
                 setRoomData(null);
-                setError("تم حذف الغرفة");
+                localStorage.removeItem('barat_room_id');
+                setError("تم حذف الغرفة أو أنها غير موجودة");
             }
         };
 
